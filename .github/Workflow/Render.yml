@@ -1,0 +1,61 @@
+name: Render 13th Floor Elevator Short (v1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Run CheckFrames (2 mins) first, then Video (1080p)'
+        required: true
+        default: 'CheckFrames'
+        type: choice
+        options:
+          - CheckFrames
+          - Preview
+          - Video
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Telugu fonts & Chromium libs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-noto-extra fonts-lohit-telu unzip
+          fc-cache -fv
+
+      - name: Unzip elevator v1 project
+        run: |
+          rm -rf work && mkdir -p work
+          unzip -oq animated-shorts-kit-elevator-v1.zip -d work
+
+      - name: Install dependencies
+        working-directory: work/code
+        run: npm install --legacy-peer-deps
+
+      - name: Render 8 Key Check Frames (2-3 mins)
+        if: ${{ github.event.inputs.mode == 'CheckFrames' }}
+        working-directory: work/code
+        run: bash check_frames_elevator.sh
+
+      - name: Render Full Video (Preview or 1080p)
+        if: ${{ github.event.inputs.mode != 'CheckFrames' }}
+        working-directory: work/code
+        run: |
+          mkdir -p out
+          VIDEO=07_roblox_elevator npx remotion render src/index.ts ${{ github.event.inputs.mode }} out/elevator_v1_${{ github.event.inputs.mode }}.mp4 \
+            --gl=swangle --concurrency=1 --timeout=240000
+
+      - name: Upload Output Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: elevator-v1-${{ github.event.inputs.mode }}
+          path: |
+            work/code/out/check_frames
+            work/code/out/*.mp4
