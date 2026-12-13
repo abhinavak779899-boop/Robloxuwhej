@@ -36,26 +36,36 @@ jobs:
           unzip -oq animated-shorts-kit-elevator-v1.zip -d work
 
       - name: Install dependencies
-        working-directory: work/code
+        working-directory: work
         run: npm install --legacy-peer-deps
 
       - name: Render 8 Key Check Frames (2-3 mins)
         if: ${{ github.event.inputs.mode == 'CheckFrames' }}
-        working-directory: work/code
-        run: bash check_frames_elevator.sh
+        working-directory: work
+        run: |
+          mkdir -p out/check_frames
+          for f in 150 450 850 1150 1400 1850 2180 2600; do
+            npx remotion still src/index.ts TownShort "out/check_frames/frame_${f}.png" \
+              --frame=$f --gl=swangle --concurrency=1 --timeout=240000
+          done
 
       - name: Render Full Video (Preview or 1080p)
         if: ${{ github.event.inputs.mode != 'CheckFrames' }}
-        working-directory: work/code
+        working-directory: work
         run: |
           mkdir -p out
-          VIDEO=07_roblox_elevator npx remotion render src/index.ts ${{ github.event.inputs.mode }} out/elevator_v1_${{ github.event.inputs.mode }}.mp4 \
-            --gl=swangle --concurrency=1 --timeout=240000
+          SCALE_ARG=""
+          if [ "${{ github.event.inputs.mode }}" = "Preview" ]; then
+            SCALE_ARG="--scale=0.5"
+          fi
+          npx remotion render src/index.ts TownShort "out/elevator_v1_${{ github.event.inputs.mode }}.mp4" \
+            $SCALE_ARG --gl=swangle --concurrency=1 --timeout=240000
 
       - name: Upload Output Artifact
         uses: actions/upload-artifact@v4
         with:
           name: elevator-v1-${{ github.event.inputs.mode }}
           path: |
-            work/code/out/check_frames
-            work/code/out/*.mp4
+            work/out/check_frames
+            work/out/*.mp4
+            
