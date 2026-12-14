@@ -1,71 +1,101 @@
-name: Render 13th Floor Elevator Short (v1)
+name: Render Shadow Power Short
 
 on:
   workflow_dispatch:
     inputs:
-      mode:
-        description: 'Run CheckFrames (2 mins) first, then Video (1080p)'
+      zip_file:
+        description: "ZIP filename in repo root"
         required: true
-        default: 'CheckFrames'
-        type: choice
-        options:
-          - CheckFrames
-          - Preview
-          - Video
+        default: "animated-shorts-kit-shadow-power-v3-fixed.zip"
+      mode:
+        description: "check_frames or full_video"
+        required: true
+        default: "check_frames"
+      frames:
+        description: "Comma-separated frame indices for check_frames"
+        required: true
+        default: "150,450,850,1150,1400,1850,2180,2480"
 
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: "20"
 
       - name: Install Telugu fonts & Chromium libs
         run: |
           sudo apt-get update
-          sudo apt-get install -y fonts-noto-core fonts-noto-extra fonts-lohit-telu unzip
-          fc-cache -fv
+          sudo apt-get install -y \
+            fonts-noto-core \
+            fonts-noto-extra \
+            fonts-noto-ui-core \
+            libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+            libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            librandr2 libgbm1 libasound2t64 || true
 
-      - name: Unzip elevator v10 project
+      - name: Unzip project into work/
         run: |
-          rm -rf work && mkdir -p work
-          unzip -oq animated-shorts-kit-elevator-v10.zip -d work
+          ZIP_NAME="${{ inputs.zip_file }}"
+          if [ ! -f "$ZIP_NAME" ]; then
+            ZIP_NAME=$(ls -t animated-shorts-kit-shadow-power*.zip animated-shorts-kit-*.zip 2>/dev/null | head -n 1 || true)
+          fi
+          echo "Using zip: $ZIP_NAME"
+          test -n "$ZIP_NAME" && test -f "$ZIP_NAME"
+
+          rm -rf work tmp_unzip
+          mkdir -p work tmp_unzip
+          unzip -q "$ZIP_NAME" -d tmp_unzip
+
+          # Flatten nested top-level folder (e.g., shadow_power_kit_v3_fixed/) if present
+          PKG_PATH=$(find tmp_unzip -maxdepth 3 -name "package.json" | head -n 1 || true)
+          test -n "$PKG_PATH"
+          PROJECT_ROOT=$(dirname "$PKG_PATH")
+          cp -a "$PROJECT_ROOT"/. work/
+
+          echo "work/ contents:"
+          ls -la work/
 
       - name: Install dependencies
         working-directory: work
         run: npm install --legacy-peer-deps
 
-      - name: Render 8 Key Check Frames (2-3 mins)
-        if: ${{ github.event.inputs.mode == 'CheckFrames' }}
+      - name: Render check frames
+        if: ${{ inputs.mode == 'check_frames' }}
         working-directory: work
         run: |
-          mkdir -p out/check_frames
-          for f in 150 450 850 1150 1400 1850 2180 2480; do
-            npx remotion still src/index.ts TownShort "out/check_frames/frame_${f}.png" \
-              --frame=$f --gl=swangle --concurrency=1 --timeout=240000
+          mkdir -p check_frames
+          IFS=',' read -ra FRAME_LIST <<< "${{ inputs.frames }}"
+          for f in "${FRAME_LIST[@]}"; do
+            f=$(echo "$f" | xargs)
+            npx remotion still src/index.ts TownShort "check_frames/frame_${f}.png" \
+              --frame="$f" \
+              --gl=swangle
           done
 
-      - name: Render Full Video (Preview or 1080p)
-        if: ${{ github.event.inputs.mode != 'CheckFrames' }}
+      - name: Render full 1080p MP4
+        if: ${{ inputs.mode == 'full_video' }}
         working-directory: work
         run: |
           mkdir -p out
-          SCALE_ARG=""
-          if [ "${{ github.event.inputs.mode }}" = "Preview" ]; then
-            SCALE_ARG="--scale=0.5"
-          fi
-          npx remotion render src/index.ts TownShort "out/elevator_v10_${{ github.event.inputs.mode }}.mp4" \
-            $SCALE_ARG --gl=swangle --concurrency=1 --timeout=240000
+          npx remotion render src/index.ts TownShort out/shadow-power-short.mp4 --gl=swangle
 
-      - name: Upload Output Artifact
+      - name: Upload check frames artifact
+        if: ${{ inputs.mode == 'check_frames' }}
         uses: actions/upload-artifact@v4
         with:
-          name: elevator-v10-${{ github.event.inputs.mode }}
-          path: |
-            work/out/check_frames
-            work/out/*.mp4
-            
+          name: shadow-power-check-frames
+          path: work/check_frames/*.png
+
+      - name: Upload video artifact
+        if: ${{ inputs.mode == 'full_video' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shadow-power-video
+          path: work/out/shadow-power-short.mp4
+          
